@@ -251,6 +251,76 @@ check("resultado con la fila ganadora", res["resultados"][0]["algebra_examen"], 
 d = res["filas_duplicadas_ignoradas"][0]
 check("se ignora la primera", (d["indice_ignorada"], d["indice_conservada"]), (20, 21))
 
+# ── Semestre: el del curso del archivo y el de ingreso del alumno ──
+from app.services.excel_utils import ArchivoExcelError  # noqa: E402
+
+for curso, esperado in (
+    ("FI Ingreso26B, section ICI, Summer 1 2026", "2026B"),
+    ("FI_Ingreso24b_section_ICO", "2024B"),
+    ("FI Ingreso 2022A", "2022A"),
+    ("FI Ingreso20B", "2020B"),
+    ("Precálculo, section 1, Summer 1 2026", None),
+    (None, None),
+):
+    check(f"semestre del curso {curso!r}", svc.periodo_del_curso(curso), esperado)
+
+
+def rechazado(curso, periodo):
+    try:
+        svc.validar_periodo_curso(curso, periodo)
+    except ArchivoExcelError:
+        return True
+    return False
+
+
+check("archivo de otro semestre: rechazado", rechazado("FI Ingreso26B, section ICI", "2024B"), True)
+check("archivo del mismo semestre", rechazado("FI Ingreso26B, section ICI", "2026 b"), False)
+check("el curso no dice el semestre: se acepta", rechazado("Precálculo", "2024B"), False)
+
+
+async def correr_en(periodo, curso=None):
+    """Ana ingresó en 2026B, Beto en 2024B y Caro no tiene un periodo válido."""
+    guardados = {}
+
+    async def fake_load(db):
+        return {"ana@x.com": 1, "beto@x.com": 2, "caro@x.com": 3}, {}, {}, {
+            1: detalle("Ana Ruiz Paz", "2026B"), 2: detalle("Beto Lara Sol", "2024B"),
+            3: detalle("Caro Vega Luna", "2025-1"),
+        }
+
+    async def fake_get(self, alumno_id, periodo):
+        return None
+
+    async def fake_upsert(self, alumno_id, periodo, carrera, **scores):
+        guardados[alumno_id] = periodo
+
+    async def fake_guardar(*args, **kwargs):
+        return None
+
+    filas = [fila(9, "ana@x.com", "Ruiz Paz, Ana", 29.0), fila(10, "beto@x.com", "Lara Sol, Beto", 29.0),
+             fila(11, "caro@x.com", "Vega Luna, Caro", 29.0)]
+    with (
+        patch.object(svc, "load_all_alumnos", fake_load),
+        patch.object(svc, "parse_webassign_excel", lambda b, c: (filas, {"curso": curso})),
+        patch.object(svc, "RegistroAutomatico", RegistradorEnMemoria),
+        patch.object(svc, "guardar_filas_no_registradas", fake_guardar),
+        patch.object(WebAssignRepository, "get_resultado", fake_get),
+        patch.object(WebAssignRepository, "upsert_resultado", fake_upsert),
+    ):
+        try:
+            return await svc.procesar_webassign(None, b"", "ICO", periodo), guardados
+        except ArchivoExcelError:
+            return None, guardados
+
+
+res, guardados = asyncio.run(correr_en("2024B"))
+check("solo se guardan los del semestre o sin periodo válido", sorted(guardados), [2, 3])
+check("omitidas por ser de otro semestre", res["omitidas_otro_periodo"], 1)
+check("omitida: fila y semestre real",
+      [(o["indice"], o["periodo_detectado"]) for o in res["omitidas_detalle"]], [(9, "2026B")])
+res, guardados = asyncio.run(correr_en("2024B", "FI Ingreso26B, section ICO"))
+check("archivo de otro semestre: no guarda nada", (res, guardados), (None, {}))
+
 if FALLOS:
     print("\nFALLARON:", len(FALLOS))
     for f in FALLOS:

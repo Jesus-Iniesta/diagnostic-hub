@@ -19,7 +19,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.archivo_periodo import ArchivoPeriodo
 from app.services.unir_alumnos_service import nombres_compatibles, unir_alumnos
-from app.services.upload_webassign_service import CARRERAS
+from app.services.upload_webassign_service import CARRERAS, validar_periodo_archivo
 
 MATERIAS_FINAL = {
     "algebra": "Álgebra",
@@ -84,9 +84,13 @@ async def listar_archivos(db: AsyncSession, periodo: str) -> list[dict]:
 async def guardar_archivo(
     db: AsyncSession, periodo: str, examen: str, nombre_archivo: str, contenido: bytes
 ) -> dict:
-    """Guarda el archivo; si ya había uno del mismo examen, lo reemplaza."""
+    """Guarda el archivo; si ya había uno del mismo examen, lo reemplaza.
+
+    Un archivo de WebAssign de otro semestre se rechaza (ArchivoExcelError)."""
     periodo = _periodo(periodo)
     validar_examen(examen)
+    if examen.startswith("webassign_"):
+        validar_periodo_archivo(contenido, periodo)
     archivo = await db.scalar(
         select(ArchivoPeriodo).where(
             ArchivoPeriodo.periodo == periodo, ArchivoPeriodo.examen == examen

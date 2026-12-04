@@ -12,6 +12,7 @@ import AdminListaAlumnos from './pages/admin/AdminListaAlumnos';
 import AdminSeguridad from './pages/admin/AdminSeguridad';
 import AdminCargaExamenes from './pages/admin/AdminCargaExamenes';
 import AdminDashboard from './pages/admin/AdminDashboard';
+import AdminDatos from './pages/admin/AdminDatos';
 import AdminReportes from './pages/admin/AdminReportes';
 import AdminLayout from './pages/admin/AdminLayout';
 import AdminLigasExamenes from './pages/admin/AdminLigasExamenes';
@@ -72,6 +73,7 @@ export default function App() {
         <Route path="carga" element={<AdminCargaExamenes />} />
         <Route path="webassign" element={<Navigate to="/admin/carga?tab=webassign" replace />} />
         <Route path="reportes" element={<AdminReportes />} />
+        <Route path="datos" element={<AdminDatos />} />
         <Route path="configuracion" element={<AdminConfiguracion />} />
         <Route path="profesores" element={<AdminProfesores />} />
         <Route path="usuarios" element={<AdminUsuarios />} />

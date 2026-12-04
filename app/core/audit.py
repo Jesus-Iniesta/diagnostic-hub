@@ -39,3 +39,14 @@ def registrar_acceso(
         _limpio(usuario),
         _limpio(ip),
     )
+
+
+def registrar_vaciado(periodo: str, alumnos: int, usuario: str | None, ip: str) -> None:
+    """Quién vació un semestre: es un borrado que no se puede deshacer."""
+    logger.warning(
+        "vaciado periodo=%s alumnos=%s usuario=%s ip=%s",
+        _limpio(periodo),
+        alumnos,
+        _limpio(usuario),
+        _limpio(ip),
+    )

@@ -8,6 +8,7 @@ from app.api.v1 import (
     configuracion,
     cuestionario_diagnostico,
     dashboard,
+    datos_sistema,
     diagnostico,
     health,
     ingenierias,
@@ -74,6 +75,11 @@ api_router.include_router(
     alumnos_admin.router,
     prefix="/admin/alumnos",
     tags=["admin-alumnos"],
+)
+api_router.include_router(
+    datos_sistema.router,
+    prefix="/admin/datos",
+    tags=["admin-datos"],
 )
 api_router.include_router(
     profesor_grupos.router,

@@ -117,7 +117,7 @@ async def post_archivo(
         raise HTTPException(status_code=400, detail="El archivo está vacío")
     try:
         return await guardar_archivo(db, periodo, examen, nombre, contenido)
-    except CargaPeriodoError as exc:
+    except (CargaPeriodoError, ArchivoExcelError) as exc:
         raise HTTPException(status_code=400, detail=str(exc))
 
 

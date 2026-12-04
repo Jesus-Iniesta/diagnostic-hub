@@ -1,3 +1,4 @@
+import asyncio
 import io
 
 import openpyxl
@@ -610,12 +611,7 @@ def _write_webassign(wb: openpyxl.Workbook, data: list[dict]):
         ws.column_dimensions[get_column_letter(col)].width = 14
 
 
-async def generar_excel_reporte(
-    db: AsyncSession, periodo: str, licenciatura: str | None = None
-) -> bytes:
-    data = await _load_data(db, periodo, licenciatura)
-    config_indice = await obtener_config(db, periodo.strip().upper())
-
+def _construir_excel(data: list[dict], config_indice: dict) -> bytes:
     licenciaturas = sorted({(d["ingenieria"], d["ingenieria"]) for d in data})
 
     wb = openpyxl.Workbook()
@@ -630,6 +626,16 @@ async def generar_excel_reporte(
     wb.save(buf)
     wb.close()
     return buf.getvalue()
+
+
+async def generar_excel_reporte(
+    db: AsyncSession, periodo: str, licenciatura: str | None = None
+) -> bytes:
+    data = await _load_data(db, periodo, licenciatura)
+    config_indice = await obtener_config(db, periodo.strip().upper())
+    # En otro hilo: con muchos alumnos tarda varios segundos y no debe detener
+    # a los demás usuarios.
+    return await asyncio.to_thread(_construir_excel, data, config_indice)
 
 
 async def get_periodos_disponibles(db: AsyncSession) -> list[str]:

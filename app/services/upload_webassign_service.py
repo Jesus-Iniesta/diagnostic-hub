@@ -1,4 +1,5 @@
 import logging
+import re
 import unicodedata
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -9,7 +10,7 @@ from app.repositories.webassign_repository import WebAssignRepository
 from app.services.alumnos_provisionales import nombre_desde_webassign
 from app.services.alumnos_provisionales_service import marcar_posible_duplicado
 from app.services.emparejar_nombre import IDENTICO, buscar_por_nombre, es_institucional
-from app.services.excel_utils import como_xlrd, leer_hoja
+from app.services.excel_utils import ArchivoExcelError, como_xlrd, leer_hoja
 from app.services.identificadores_service import RegistroIdentificadores
 from app.services.normalizacion import normalizar_correo, normalizar_nombre
 from app.services.registro_automatico_service import (
@@ -19,9 +20,11 @@ from app.services.registro_automatico_service import (
     guardar_filas_no_registradas,
 )
 from app.services.upload_diagnostico_service import (
+    decidir_periodo_fila,
     find_candidates_legacy,
     load_all_alumnos,
     normalizar_periodo,
+    omitida_detalle,
 )
 
 logger = logging.getLogger(__name__)
@@ -53,6 +56,33 @@ CAMPOS_CALIFICACION = (
 ORIGEN_ESTA_CARGA = "esta_carga"
 ORIGEN_OTRA_CARRERA = "otra_carrera"
 ORIGEN_CARGA_ANTERIOR = "carga_anterior"
+
+
+# Primera celda del archivo: "FI Ingreso26B, section ICI, Summer 1 2026".
+_SEMESTRE_CURSO = re.compile(r"ingreso[\s_]*(?:20)?(\d{2})\s*([AB])(?![A-Z0-9])", re.IGNORECASE)
+
+
+def periodo_del_curso(curso: object | None) -> str | None:
+    """Semestre en el nombre del curso de WebAssign: 'FI Ingreso26B, ...' -> '2026B'."""
+    m = _SEMESTRE_CURSO.search(str(curso or ""))
+    return f"20{m[1]}{m[2].upper()}" if m else None
+
+
+def validar_periodo_curso(curso: object | None, periodo: str) -> None:
+    """Rechaza el archivo si su curso es de otro semestre. Si el nombre del curso
+    no lo dice, decide el semestre de ingreso de cada alumno al procesarlo."""
+    del_curso, elegido = periodo_del_curso(curso), normalizar_periodo(periodo)
+    if del_curso and elegido and del_curso != elegido:
+        raise ArchivoExcelError(
+            f"El archivo es de {del_curso} (curso «{str(curso).strip()}») y lo estás cargando en "
+            f"{elegido}. Cambia el periodo o elige el archivo de {elegido}."
+        )
+
+
+def validar_periodo_archivo(file_bytes: bytes, periodo: str) -> None:
+    """Lo mismo, para revisarlo al subir el archivo, antes de guardarlo."""
+    filas = leer_hoja(file_bytes).filas
+    validar_periodo_curso(filas[0][0] if filas and filas[0] else None, periodo)
 
 
 def calcular_avance(scores: dict[str, float | None]) -> float:
@@ -176,7 +206,7 @@ def parse_webassign_excel(
             "indice": i,
         })
 
-    return rows_data, {}
+    return rows_data, {"curso": filas[0][0] if filas and filas[0] else None}
 
 
 def parse_webassign_name(raw_name: str) -> tuple[str, str]:
@@ -232,9 +262,10 @@ async def procesar_webassign(
     if carrera not in CARRERAS:
         raise ValueError(f"Carrera no válida: {carrera}")
 
-    email_map, cuenta_map, folio_map, alumno_details = await load_all_alumnos(db)
+    rows_data, info = parse_webassign_excel(file_bytes, carrera)
+    validar_periodo_curso(info.get("curso"), periodo)
 
-    rows_data, _ = parse_webassign_excel(file_bytes, carrera)
+    email_map, cuenta_map, folio_map, alumno_details = await load_all_alumnos(db)
 
     repo = WebAssignRepository(db)
     registro = RegistroIdentificadores(
@@ -245,6 +276,7 @@ async def procesar_webassign(
     registrador = RegistroAutomatico(db, registro, periodo)
     resultados: dict[int, dict] = {}
     no_encontrados = []
+    omitidas_detalle: list[dict] = []
     filas_duplicadas: list[dict] = []
     unidos_por_nombre: list[dict] = []
     posibles_duplicados = 0
@@ -299,6 +331,17 @@ async def procesar_webassign(
                 "candidatos": candidates,
                 "indice": row["indice"],
             })
+            continue
+
+        # Ingresó en otro semestre: su fila no es de este (misma regla que los
+        # demás exámenes; WebAssign no trae fecha ni periodo por fila).
+        pertenece, razon, periodo_detectado = decidir_periodo_fila(
+            periodo, None, None, alumno_details[alumno_id]
+        )
+        if not pertenece:
+            omitidas_detalle.append(
+                omitida_detalle(row["indice"], email, None, None, periodo_detectado, razon)
+            )
             continue
 
         # Llena el nombre o la ingeniería si le faltaban.
@@ -413,6 +456,8 @@ async def procesar_webassign(
         # Alumnos que ya existían; los registrados en esta carga van aparte.
         "encontrados": len(resultados) - nuevos_con_resultado,
         "no_encontrados": len(no_encontrados),
+        "omitidas_otro_periodo": len(omitidas_detalle),
+        "omitidas_detalle": omitidas_detalle,
         "resultados": list(resultados.values()),
         "no_encontrados_detalle": no_encontrados,
         "filas_duplicadas_ignoradas": filas_duplicadas,

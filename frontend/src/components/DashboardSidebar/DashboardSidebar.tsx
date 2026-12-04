@@ -11,6 +11,7 @@ import {
 import {
   IconCapStraight,
   IconChevronRight,
+  IconDatabase,
   IconHome,
   IconLogout,
   IconReport,
@@ -39,6 +40,7 @@ const NAV_ITEMS = [
   { id: 'configuracion', label: 'Configuración', icon: IconSettings, to: '/admin/configuracion' },
   { id: 'profesores', label: 'Profesores', icon: IconSchool, to: '/admin/profesores' },
   { id: 'usuarios', label: 'Usuarios', icon: IconUsers, to: '/admin/usuarios' },
+  { id: 'datos', label: 'Datos del sistema', icon: IconDatabase, to: '/admin/datos' },
   { id: 'seguridad', label: 'Seguridad', icon: IconShield, to: '/admin/seguridad' },
   { id: 'herramientas', label: 'Herramientas de prueba', icon: IconUserPlus, to: '/admin/herramientas' },
 ] as const;
@@ -59,6 +61,7 @@ function initialActiveFromPath(pathname: string): SidebarItemId {
   if (pathname.startsWith('/admin/seguridad')) return 'seguridad';
   if (pathname.startsWith('/admin/carga')) return 'carga';
   if (pathname.startsWith('/admin/reportes')) return 'reportes';
+  if (pathname.startsWith('/admin/datos')) return 'datos';
   if (pathname.startsWith('/admin/profesores')) return 'profesores';
   if (pathname.startsWith('/admin/usuarios')) return 'usuarios';
   if (pathname.startsWith('/admin/ligas')) return 'ligas';
